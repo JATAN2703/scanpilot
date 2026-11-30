@@ -21,6 +21,7 @@ resource "aws_lambda_function" "sast" {
   source_code_hash = data.archive_file.sast.output_base64sha256
   timeout          = 60
   memory_size      = 512
+  reserved_concurrent_executions = 2
 
   depends_on = [aws_cloudwatch_log_group.sast]
 }

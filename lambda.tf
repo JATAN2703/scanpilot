@@ -29,6 +29,7 @@ resource "aws_lambda_function" "fn" {
   source_code_hash = data.archive_file.src.output_base64sha256
   timeout          = 30
   memory_size      = 256
+  reserved_concurrent_executions = 2
 
   environment {
     variables = {
