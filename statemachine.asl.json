@@ -1,5 +1,5 @@
 {
-  "Comment": "ScanPilot pipeline, one run per job. Stages are placeholders until the real scanners plug in.",
+  "Comment": "ScanPilot pipeline, one run per job. SAST, triage, pentest and report each call their own Lambda.",
   "StartAt": "ModeChoice",
   "States": {
     "ModeChoice": {
@@ -125,7 +125,7 @@
       "Type": "Task",
       "Resource": "arn:aws:states:::lambda:invoke",
       "Parameters": {
-        "FunctionName": "${stage_fn}",
+        "FunctionName": "${triage_fn}",
         "Payload": {
           "stage": "triage",
           "customer_id.$": "$.customer_id",
@@ -136,7 +136,9 @@
         }
       },
       "ResultSelector": {
-        "output_key.$": "$.Payload.output_key"
+        "output_key.$": "$.Payload.output_key",
+        "summary.$": "$.Payload.summary",
+        "pentest_checks.$": "$.Payload.pentest_checks"
       },
       "ResultPath": "$.triage",
       "TimeoutSeconds": 120,
@@ -159,6 +161,32 @@
           "Next": "MarkFailed"
         }
       ],
+      "Next": "SaveTriage"
+    },
+    "SaveTriage": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::dynamodb:updateItem",
+      "Parameters": {
+        "TableName": "${jobs_table}",
+        "Key": {
+          "customer_id": {
+            "S.$": "$.customer_id"
+          },
+          "job_id": {
+            "S.$": "$.job_id"
+          }
+        },
+        "UpdateExpression": "SET updated_at = :t, triage_summary = :sum",
+        "ExpressionAttributeValues": {
+          ":t": {
+            "S.$": "$$.State.EnteredTime"
+          },
+          ":sum": {
+            "S.$": "States.JsonToString($.triage.summary)"
+          }
+        }
+      },
+      "ResultPath": null,
       "Next": "AfterTriage"
     },
     "AfterTriage": {
@@ -205,7 +233,7 @@
       "Type": "Task",
       "Resource": "arn:aws:states:::lambda:invoke",
       "Parameters": {
-        "FunctionName": "${stage_fn}",
+        "FunctionName": "${pentest_fn}",
         "Payload": {
           "stage": "pentest",
           "customer_id.$": "$.customer_id",
@@ -216,10 +244,11 @@
         }
       },
       "ResultSelector": {
-        "output_key.$": "$.Payload.output_key"
+        "output_key.$": "$.Payload.output_key",
+        "summary.$": "$.Payload.summary"
       },
       "ResultPath": "$.pentest",
-      "TimeoutSeconds": 120,
+      "TimeoutSeconds": 150,
       "Retry": [
         {
           "ErrorEquals": [
@@ -286,18 +315,20 @@
       "Type": "Task",
       "Resource": "arn:aws:states:::lambda:invoke",
       "Parameters": {
-        "FunctionName": "${stage_fn}",
+        "FunctionName": "${report_fn}",
         "Payload": {
           "stage": "report",
           "customer_id.$": "$.customer_id",
           "job_id.$": "$.job_id",
           "bucket.$": "$.bucket",
           "target.$": "$.target",
-          "force_fail_step.$": "$.force_fail_step"
+          "force_fail_step.$": "$.force_fail_step",
+          "run.$": "$"
         }
       },
       "ResultSelector": {
-        "output_key.$": "$.Payload.output_key"
+        "output_key.$": "$.Payload.output_key",
+        "summary.$": "$.Payload.summary"
       },
       "ResultPath": "$.report",
       "TimeoutSeconds": 120,
@@ -354,13 +385,16 @@
             "S.$": "$.job_id"
           }
         },
-        "UpdateExpression": "SET #s = :s, report_key = :r, updated_at = :t",
+        "UpdateExpression": "SET #s = :s, report_key = :r, report_summary = :rs, updated_at = :t",
         "ExpressionAttributeValues": {
           ":s": {
             "S": "DONE"
           },
           ":r": {
             "S.$": "$.report.output_key"
+          },
+          ":rs": {
+            "S.$": "States.JsonToString($.report.summary)"
           },
           ":t": {
             "S.$": "$$.State.EnteredTime"
@@ -386,13 +420,16 @@
             "S.$": "$.job_id"
           }
         },
-        "UpdateExpression": "SET #s = :s, report_key = :r, updated_at = :t",
+        "UpdateExpression": "SET #s = :s, report_key = :r, report_summary = :rs, updated_at = :t",
         "ExpressionAttributeValues": {
           ":s": {
             "S": "PARTIAL"
           },
           ":r": {
             "S.$": "$.report.output_key"
+          },
+          ":rs": {
+            "S.$": "States.JsonToString($.report.summary)"
           },
           ":t": {
             "S.$": "$$.State.EnteredTime"

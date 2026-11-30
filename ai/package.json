@@ -1,0 +1,13 @@
+{
+  "name": "scanpilot-ai",
+  "version": "1.0.0",
+  "description": "ScanPilot triage and report stages (the two that use an LLM), as Lambdas",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "test": "node test/triage-test.mjs && node test/report-test.mjs"
+  },
+  "dependencies": {
+    "adm-zip": "0.6.1"
+  }
+}

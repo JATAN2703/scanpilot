@@ -21,8 +21,9 @@ def view(item, with_report_link=False):
     out = {k: item[k] for k in FIELDS if k in item}
     if "error_info" in item:
         out["error_info"] = str(item["error_info"])[:300]
-    if "sast_summary" in item:
-        out["sast_summary"] = json.loads(item["sast_summary"])
+    for summary in ("sast_summary", "triage_summary", "report_summary"):
+        if summary in item:
+            out[summary] = json.loads(item[summary])
     if with_report_link and "report_key" in item:
         out["report_url"] = s3.generate_presigned_url(
             "get_object", Params={"Bucket": BUCKET, "Key": item["report_key"]}, ExpiresIn=900
