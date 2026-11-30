@@ -83,9 +83,20 @@ resource "aws_dynamodb_table_item" "demo_target" {
   hash_key   = aws_dynamodb_table.targets.hash_key
   range_key  = aws_dynamodb_table.targets.range_key
 
+  # base_url is the demo target instance (test-target.tf). Each check goes to the path
+  # that exercises it; anything not listed goes to the base URL.
   item = jsonencode({
     customer_id = { S = "cust-demo" }
     host        = { S = "test-target.scanpilot.local" }
     verified    = { BOOL = true }
+    base_url    = { S = "http://${aws_instance.test_target.public_ip}" }
+    paths = { M = {
+      AUTH_MISSING            = { S = "/api/users" }
+      SQL_INJECTION           = { S = "/api/user" }
+      NOSQL_INJECTION         = { S = "/api/login" }
+      RATE_LIMITING           = { S = "/api/users" }
+      SECURITY_HEADERS        = { S = "/api/users" }
+      SENSITIVE_DATA_EXPOSURE = { S = "/api/data" }
+    } }
   })
 }

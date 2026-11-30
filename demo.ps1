@@ -47,7 +47,23 @@ if ($status.sast_summary) {
   $s = $status.sast_summary
   Write-Host "   SAST: $($s.filesScanned) files, $($s.totalVulnerabilities) findings ($($s.high) high, $($s.medium) medium, $($s.low) low)"
 }
-if ($status.report_url) {
+if ($status.triage_summary) {
+  $t = $status.triage_summary
+  Write-Host "   Triage: $($t.real) real, $($t.false_positive) false positives, $($t.unreviewed) unreviewed"
+}
+if ($status.report_summary) {
+  $r = $status.report_summary
+  Write-Host "   Report: $($r.real) issues to fix ($($r.high) high, $($r.confirmed) confirmed by pentest)"
+}
+$reportUrl = $status.report_url
+if ($reportUrl) {
   $status.report_url = "(pre-signed S3 link, valid 15 min)"
 }
 $status | ConvertTo-Json -Depth 5
+
+if ($reportUrl) {
+  $file = Join-Path $PSScriptRoot "build\report-$($status.job_id).html"
+  Invoke-WebRequest $reportUrl -OutFile $file
+  Write-Host "== 5. Report saved to $file, opening it"
+  Start-Process $file
+}
