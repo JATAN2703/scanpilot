@@ -1,8 +1,9 @@
 // Triage stage of the ScanPilot pipeline (called by Step Functions).
-// Asks an LLM which SAST findings are real and which pentest checks are worth running.
+// Asks an LLM which SAST findings are real, what the scanner missed, and which pentest
+// checks are worth running.
 import { S3Client, GetObjectCommand, PutObjectCommand } from '@aws-sdk/client-s3';
 import AdmZip from 'adm-zip';
-import { withContext, buildPrompt, applyVerdicts } from './triage.mjs';
+import { withContext, pickSources, buildPrompt, applyVerdicts, missedFindings } from './triage.mjs';
 import { askModel } from './model.mjs';
 
 const s3 = new S3Client({});
@@ -25,22 +26,20 @@ export const handler = async (event) => {
 
   const sast = JSON.parse(await readObject(bucket, `findings/${customer_id}/${job_id}/sast.json`));
 
-  // only unzip the files that have findings (the SAST stage already checked the sizes)
-  const flagged = new Set(sast.vulnerabilities.map(v => v.file));
-  const sources = {};
+  // the SAST stage already checked the zip's size, so reading every entry is safe
+  const files = {};
   for (const entry of new AdmZip(await readObject(bucket, codeKey)).getEntries()) {
-    const name = entry.entryName.replace(/\\/g, '/');
-    if (flagged.has(name)) sources[name] = entry.getData().toString('utf-8');
+    if (!entry.isDirectory) files[entry.entryName.replace(/\\/g, '/')] = entry.getData().toString('utf-8');
   }
-
-  const findings = withContext(sast.vulnerabilities.slice(0, MAX_FINDINGS), sources);
+  const sources = pickSources(files, new Set(sast.vulnerabilities.map(v => v.file)));
+  const findings = withContext(sast.vulnerabilities.slice(0, MAX_FINDINGS), files);
 
   // if the model call fails the pipeline keeps going, with every finding left unreviewed
   let reply = '';
   let modelError = null;
-  if (findings.length) {
+  if (findings.length || Object.keys(sources).length) {
     try {
-      reply = await askModel(buildPrompt(findings));
+      reply = await askModel(buildPrompt(findings, sources));
     } catch (err) {
       modelError = `${err.name}: ${err.message}`;
       console.log('model call failed:', modelError);
@@ -49,14 +48,17 @@ export const handler = async (event) => {
 
   const leftOver = sast.vulnerabilities.slice(MAX_FINDINGS)
     .map(v => ({ ...v, verdict: 'unreviewed', reason: null, pentest_check: null }));
-  const all = [...applyVerdicts(findings, reply), ...leftOver];
+  const scanned = [...applyVerdicts(findings, reply), ...leftOver];
+  const aiFound = missedFindings(reply, findings, sources);
+  const all = [...scanned, ...aiFound];
 
-  const count = (verdict) => all.filter(f => f.verdict === verdict).length;
+  const count = (verdict) => scanned.filter(f => f.verdict === verdict).length;
   const summary = {
-    total: all.length,
+    total: scanned.length,
     real: count('real'),
     false_positive: count('false_positive'),
-    unreviewed: count('unreviewed')
+    unreviewed: count('unreviewed'),
+    ai_found: aiFound.length
   };
   const pentestChecks = [...new Set(all.map(f => f.pentest_check).filter(Boolean))];
 
@@ -79,6 +81,6 @@ export const handler = async (event) => {
   }));
 
   console.log(`job ${job_id}: ${summary.real} real, ${summary.false_positive} false positives, ` +
-    `${summary.unreviewed} unreviewed; pentest checks: ${pentestChecks.join(', ') || 'none'}`);
+    `${summary.unreviewed} unreviewed, ${summary.ai_found} found by AI review; pentest checks: ${pentestChecks.join(', ') || 'none'}`);
   return { stage: 'triage', output_key: key, summary, pentest_checks: pentestChecks };
 };

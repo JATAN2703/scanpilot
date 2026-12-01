@@ -8,7 +8,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import AdmZip from 'adm-zip';
 import { scanZip } from '../../sast/scan.mjs';
-import { withContext, buildPrompt, applyVerdicts } from '../triage.mjs';
+import { withContext, pickSources, buildPrompt, applyVerdicts, missedFindings } from '../triage.mjs';
 import { askModel } from '../model.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -20,16 +20,18 @@ const zip = new AdmZip();
 zip.addLocalFolder(appDir);
 const { vulnerabilities } = scanZip(zip.toBuffer());
 
-const sources = {};
-for (const file of new Set(vulnerabilities.map(v => v.file))) {
-  sources[file] = fs.readFileSync(path.join(appDir, file), 'utf-8');
+const files = {};
+for (const entry of zip.getEntries()) {
+  if (!entry.isDirectory) files[entry.entryName.replace(/\\/g, '/')] = entry.getData().toString('utf-8');
 }
-const findings = withContext(vulnerabilities, sources);
+const sources = pickSources(files, new Set(vulnerabilities.map(v => v.file)));
+const findings = withContext(vulnerabilities, files);
 
 const started = Date.now();
-const reply = await askModel(buildPrompt(findings));
+const reply = await askModel(buildPrompt(findings, sources));
 const seconds = ((Date.now() - started) / 1000).toFixed(1);
 const results = applyVerdicts(findings, reply);
+const aiFound = missedFindings(reply, findings, sources);
 
 let realTotal = 0, realKept = 0, fpTotal = 0, fpRemoved = 0;
 for (const r of results) {
@@ -56,3 +58,14 @@ const pct = (a, b) => (b ? Math.round((100 * a) / b) : 0);
 console.log(`\nmodel: ${process.env.PROVIDER || 'bedrock'}/${process.env.MODEL_ID}, took ${seconds}s`);
 console.log(`false positives removed: ${fpRemoved}/${fpTotal} (${pct(fpRemoved, fpTotal)}%)`);
 console.log(`real bugs kept:          ${realKept}/${realTotal} (${pct(realKept, realTotal)}%)`);
+
+// bugs the scanner can't see: did the AI review find them? (a line or two off still counts)
+const near = (a, b) => a.file === b.file && Math.abs(a.line - b.line) <= 2;
+const missedKey = expected.missed_by_sast;
+const caught = missedKey.filter(m => aiFound.some(f => near(f, m)));
+console.log(`missed by SAST, found:   ${caught.length}/${missedKey.length} (${pct(caught.length, missedKey.length)}%)`);
+for (const f of aiFound) {
+  const known = missedKey.some(m => near(f, m)) ? 'expected' : 'extra   ';
+  console.log(`  ${known} ${f.severity.padEnd(6)} ${`${f.file}:${f.line}`.padEnd(20)} ` +
+    `${(f.pentest_check || '-').padEnd(16)} ${f.name}: ${f.reason}`);
+}

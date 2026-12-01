@@ -30,6 +30,7 @@ const fromFinding = (f, status) => ({
   fix: f.message,
   code: f.context,
   pentest_check: f.pentest_check,
+  source: f.source || 'sast',
   status
 });
 
@@ -61,7 +62,7 @@ export const buildReport = ({ job_id, target, run = {}, sast, triage, pentest })
 
   const issues = findings
     .filter(f => f.verdict === 'real')
-    .map(f => fromFinding(f, failed.has(f.pentest_check) ? 'confirmed' : 'static'));
+    .map(f => fromFinding(f, failed.has(f.pentest_check) ? 'confirmed' : f.source === 'ai' ? 'ai' : 'static'));
 
   // a failed check that no finding explains becomes an issue of its own
   const linked = new Set(issues.filter(i => i.status === 'confirmed').map(i => i.pentest_check));
@@ -94,6 +95,7 @@ export const buildReport = ({ job_id, target, run = {}, sast, triage, pentest })
       medium: count('MEDIUM'),
       low: count('LOW'),
       confirmed: issues.filter(i => i.status === 'confirmed').length,
+      ai_found: issues.filter(i => i.source === 'ai').length,
       filtered: filtered.length,
       unreviewed: unreviewed.length,
       checks_run: pt.results.length,
@@ -114,7 +116,7 @@ export const buildReport = ({ job_id, target, run = {}, sast, triage, pentest })
         name: 'Triage',
         note: !triage ? 'Not part of this job.'
           : triage.model_error ? `The model call failed (${triage.model_error}), so the findings are unreviewed.`
-            : `${triage.model} labelled each finding real or false positive and chose the pentest checks.`
+            : `${triage.model} labelled each finding real or false positive, reviewed the code for issues the scanner missed, and chose the pentest checks.`
       },
       {
         name: 'Pentest',
@@ -137,7 +139,7 @@ Reply with only JSON: {"summary": "...", "next_steps": ["...", "..."]}`;
 // the model gets the triaged findings only, never the customer's code
 export const buildSummaryPrompt = (report) => {
   const lines = report.issues.slice(0, 30).map((i, n) => {
-    const how = i.status === 'confirmed' ? ', confirmed by pentest' : i.status === 'pentest' ? ', found by pentest' : '';
+    const how = { confirmed: ', confirmed by pentest', pentest: ', found by pentest', ai: ', found by AI review' }[i.status] || '';
     return `${n + 1}. ${i.severity} ${i.title} at ${i.location}${how}. ${i.why || ''}`;
   });
   const checks = report.pentest.results.map(r => `${r.id} ${r.status}`).join(', ');
