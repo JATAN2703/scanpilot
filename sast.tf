@@ -13,15 +13,15 @@ resource "aws_cloudwatch_log_group" "sast" {
 }
 
 resource "aws_lambda_function" "sast" {
-  function_name    = "${local.name}-sast"
-  role             = local.lab_role
-  runtime          = "nodejs22.x"
-  handler          = "handler.handler"
-  filename         = data.archive_file.sast.output_path
-  source_code_hash = data.archive_file.sast.output_base64sha256
-  timeout          = 60
-  memory_size      = 512
-  reserved_concurrent_executions = 2
+  function_name                  = "${local.name}-sast"
+  role                           = local.lab_role
+  runtime                        = "nodejs22.x"
+  handler                        = "handler.handler"
+  filename                       = data.archive_file.sast.output_path
+  source_code_hash               = data.archive_file.sast.output_base64sha256
+  timeout                        = 60
+  memory_size                    = 512
+  reserved_concurrent_executions = local.concurrency["sast"]
 
   depends_on = [aws_cloudwatch_log_group.sast]
 }

@@ -20,16 +20,16 @@ resource "aws_cloudwatch_log_group" "fn" {
 }
 
 resource "aws_lambda_function" "fn" {
-  for_each         = local.functions
-  function_name    = "${local.name}-${each.key}"
-  role             = local.lab_role
-  runtime          = "python3.12"
-  handler          = each.value
-  filename         = data.archive_file.src.output_path
-  source_code_hash = data.archive_file.src.output_base64sha256
-  timeout          = 30
-  memory_size      = 256
-  reserved_concurrent_executions = 2
+  for_each                       = local.functions
+  function_name                  = "${local.name}-${each.key}"
+  role                           = local.lab_role
+  runtime                        = "python3.12"
+  handler                        = each.value
+  filename                       = data.archive_file.src.output_path
+  source_code_hash               = data.archive_file.src.output_base64sha256
+  timeout                        = 30
+  memory_size                    = 256
+  reserved_concurrent_executions = local.concurrency[each.key]
 
   environment {
     variables = {
