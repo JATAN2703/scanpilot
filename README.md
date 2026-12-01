@@ -101,9 +101,12 @@ returns `report_summary` and a pre-signed link to the HTML.
 ## Choosing the LLM (triage and report)
 Pick the LLM with Terraform variables (all in `ai/model.mjs`):
 - Bedrock (default): `-var llm_model=<bedrock model id>`, runs as LabRole, no key
-- Any OpenAI-style API (Groq, Gemini, OpenAI, Ollama): store the key once with
+- Any OpenAI-style API (DeepSeek, Groq, Gemini, OpenAI): store the key once with
   `aws ssm put-parameter --name /scanpilot/llm-key --type SecureString --value <key>`, then
   `-var llm_provider=openai -var llm_model=<model> -var llm_base_url=<url> -var llm_api_key_param=/scanpilot/llm-key`
+- Provider-specific settings go in `-var llm_options=<json>`. Reasoning models can spend the whole
+  token budget thinking, so for DeepSeek V4 turn it off: `{"thinking":{"type":"disabled"}}`
+- `llm-deepseek.tfvars` has the full DeepSeek setup we deploy with: `-var-file=llm-deepseek.tfvars`
 
 Local test, no AWS needed: `cd ai && npm install && npm test`.
 Scoring the real model on `sample-app` against the answer key in `ai/test/expected.json`:
