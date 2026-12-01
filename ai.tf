@@ -42,6 +42,7 @@ resource "aws_lambda_function" "ai" {
       MODEL_ID      = var.llm_model
       BASE_URL      = var.llm_base_url
       API_KEY_PARAM = var.llm_api_key_param
+      MODEL_OPTIONS = var.llm_options
     }
   }
 

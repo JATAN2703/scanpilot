@@ -49,7 +49,7 @@ if ($status.sast_summary) {
 }
 if ($status.triage_summary) {
   $t = $status.triage_summary
-  Write-Host "   Triage: $($t.real) real, $($t.false_positive) false positives, $($t.unreviewed) unreviewed"
+  Write-Host "   Triage: $($t.real) real, $($t.false_positive) false positives, $($t.unreviewed) unreviewed, $($t.ai_found) more found by AI review"
 }
 if ($status.report_summary) {
   $r = $status.report_summary

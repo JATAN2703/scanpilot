@@ -62,3 +62,14 @@ variable "llm_api_key_param" {
   type        = string
   default     = ""
 }
+
+variable "llm_options" {
+  description = "Only for the openai provider: JSON added to each request, e.g. {\"thinking\":{\"type\":\"disabled\"}} for DeepSeek"
+  type        = string
+  default     = "{}"
+
+  validation {
+    condition     = can(jsondecode(var.llm_options))
+    error_message = "llm_options must be valid JSON."
+  }
+}

@@ -1,7 +1,9 @@
 // The only file that talks to the LLM. Which model is used is set by env vars:
 //   PROVIDER=bedrock  MODEL_ID=<bedrock model id>          (runs as LabRole, no key)
 //   PROVIDER=openai   MODEL_ID=<model>  BASE_URL=<api url>  API_KEY_PARAM=<SSM parameter name>
-// "openai" works with any API that uses the OpenAI chat format (OpenAI, Groq, Gemini, Ollama...).
+// "openai" works with any API that uses the OpenAI chat format (OpenAI, Groq, Gemini, DeepSeek...).
+// MODEL_OPTIONS is optional JSON added to that request, for provider-specific settings,
+// e.g. {"thinking":{"type":"disabled"}} so a DeepSeek reasoning model answers directly.
 import { BedrockRuntimeClient, ConverseCommand } from '@aws-sdk/client-bedrock-runtime';
 import { SSMClient, GetParameterCommand } from '@aws-sdk/client-ssm';
 
@@ -46,15 +48,20 @@ const askOpenAI = async (system, prompt) => {
         { role: 'user', content: prompt }
       ],
       max_tokens: MAX_TOKENS,
-      temperature: 0
+      temperature: 0,
+      ...JSON.parse(process.env.MODEL_OPTIONS || '{}')
     }),
     signal: AbortSignal.timeout(60000)
   });
   if (!res.ok) {
     throw new Error(`model API returned ${res.status}: ${(await res.text()).slice(0, 300)}`);
   }
-  const data = await res.json();
-  return data.choices[0].message.content;
+  const { message, finish_reason } = (await res.json()).choices[0];
+  // a reasoning model can spend the whole budget thinking and return no answer
+  if (!message.content && finish_reason === 'length') {
+    throw new Error(`model used all ${MAX_TOKENS} tokens before answering (reasoning model? see MODEL_OPTIONS)`);
+  }
+  return message.content;
 };
 
 // system holds the instructions, prompt holds the data (which may be untrusted)

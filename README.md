@@ -70,13 +70,19 @@ If Windows blocks the script: `powershell -ExecutionPolicy Bypass -File .\demo.p
 
 ## Triage stage (Sam's part)
 The `Triage` step calls the `scanpilot-triage` Lambda (Node.js 22). It reads `sast.json`
-and the code zip, sends each finding with a few lines of code around it to an LLM, and
-writes `findings/<customer_id>/<job_id>/triage.json`. For each finding the model says
-real or false positive, gives a reason, and can pick one pentest check from the 6 in
-`tester.js`. `GET /jobs/{job_id}` returns `triage_summary`.
+and the code zip, sends the source files (up to 60 KB, files with findings first) and the
+numbered findings to an LLM in one call, and writes `findings/<customer_id>/<job_id>/triage.json`.
+`GET /jobs/{job_id}` returns `triage_summary`. The model does two things:
 
-- The model only labels findings and picks from the fixed list; the code drops anything
-  else. A missing or broken answer becomes `unreviewed`, so no finding is lost
+- **Judges the scanner's findings:** real or false positive, a reason, and a pentest check
+  from the 6 in `tester.js`, only if that check tests the same flaw over HTTP
+- **Finds what the regexes missed** (up to 10), e.g. a SQL injection built in a variable
+  before the query call. These show in the report as "Found by AI review", and their
+  pentest check can confirm them like any other finding
+
+- The code checks everything the model says: verdicts and checks come from fixed lists,
+  and an AI finding must point at a real line in a file it was sent and not repeat a
+  scanner finding. A missing or broken answer becomes `unreviewed`, so no finding is lost
 - If the model call fails, the pipeline goes on with every finding `unreviewed`
 - Instructions go in the system prompt and the customer's code in the user message,
   marked as data only. `sample-app/app.js` has a prompt injection comment above the
@@ -101,9 +107,12 @@ returns `report_summary` and a pre-signed link to the HTML.
 ## Choosing the LLM (triage and report)
 Pick the LLM with Terraform variables (all in `ai/model.mjs`):
 - Bedrock (default): `-var llm_model=<bedrock model id>`, runs as LabRole, no key
-- Any OpenAI-style API (Groq, Gemini, OpenAI, Ollama): store the key once with
+- Any OpenAI-style API (DeepSeek, Groq, Gemini, OpenAI): store the key once with
   `aws ssm put-parameter --name /scanpilot/llm-key --type SecureString --value <key>`, then
   `-var llm_provider=openai -var llm_model=<model> -var llm_base_url=<url> -var llm_api_key_param=/scanpilot/llm-key`
+- Provider-specific settings go in `-var llm_options=<json>`. Reasoning models can spend the whole
+  token budget thinking, so for DeepSeek V4 turn it off: `{"thinking":{"type":"disabled"}}`
+- `llm-deepseek.tfvars` has the full DeepSeek setup we deploy with: `-var-file=llm-deepseek.tfvars`
 
 Local test, no AWS needed: `cd ai && npm install && npm test`.
 Scoring the real model on `sample-app` against the answer key in `ai/test/expected.json`:
