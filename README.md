@@ -18,6 +18,10 @@ it still follows the stage contract and is kept for testing.
 
 All services run as `LabRole`, since Learner Lab can't create IAM roles.
 
+AWS Academy deactivates the account if more than 10 Lambdas run at once, with no throttling
+first. Every function has a reserved concurrency cap (`local.concurrency` in `main.tf`) and the
+caps add up to 9. Keep the total at 10 or less when adding a function, and don't load test.
+
 ## Deploy (Learner Lab, us-east-1)
 1. Start the lab and paste the AWS Details credentials into `~/.aws/credentials`
 2. `terraform -version` (needs 1.11 or newer)
